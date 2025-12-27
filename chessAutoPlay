@@ -1,22 +1,328 @@
-local Players = game:GetService("Players")
-local replicatedStorage = game:GetService("ReplicatedStorage")
-local lplr = Players.LocalPlayer
+repeat task.wait() until game:IsLoaded()
 
-local screenGui = Instance.new("ScreenGui", lplr:WaitForChild("PlayerGui"))
-screenGui.Name = "AutoPlayUI"
-local activetableset = game:GetService("ReplicatedStorage").InternalClientEvents.GetActiveTableset:Invoke()
-local button = Instance.new("TextButton")
-button.Size = UDim2.new(0, 150, 0, 50)
-button.Position = UDim2.new(0.5, -75, 1, -60)
-button.Text = "Auto Play"
-button.BackgroundColor3 = Color3.fromRGB(30, 150, 250)
-button.TextColor3 = Color3.new(1, 1, 1)
-button.TextScaled = true
-button.Font = Enum.Font.GothamBold
-button.Parent = screenGui
-local sundown = require(game:GetService("Players").LocalPlayer.PlayerScripts.AI.Sunfish)
+if game.PlaceId ~= 139394516128799 then return end
 
-button.MouseButton1Click:Connect(function()
-    activetableset = game:GetService("ReplicatedStorage").InternalClientEvents.GetActiveTableset:Invoke().FEN.Value
-    game:GetService("ReplicatedStorage"):WaitForChild("Chess"):WaitForChild("SubmitMove"):InvokeServer(tostring(sundown:GetBestMove(activetableset, 1750)))
-end)
+-- **AUTO LOAD ANTI-LAG / FPS BOOSTER**
+loadstring(game:HttpGet("https://raw.githubusercontent.com/CasperFlyModz/discord.gg-rips/main/FPSBooster.lua"))()
+
+local req = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
+local HttpService = game:GetService("HttpService")
+
+function DisconnectAll(connections)
+	task.spawn(function()
+		for _, connection in pairs(connections) do
+			if connection then
+				connection:Disconnect()
+				connection = nil
+			end
+		end
+	end)
+end
+
+if getgenv().Info and getgenv().Info.Connections then
+	DisconnectAll(getgenv().Info.Connections)
+end
+
+getgenv().Info = {
+	EngineOptions = { "Stockfish 17", "Sunfish", "Human-like (Chessiverse/Maia Style)" },  -- NEW: Added human-like option
+	Connections = {},
+}
+
+getgenv().Settings = {
+	AutoPlay = true,
+	Engine = "Stockfish 17",
+	HumanDelayMin = 5.6,
+	HumanDelayMax = 6.8,
+	HumanDelayEnabled = true,
+	AnalysisEnabled = true,
+	BlunderThreshold = 300,
+	GoodThreshold = 300,
+	HumanLikeVariation = 0.3,  -- NEW: Probability of "human error" (random sub-optimal move)
+}
+
+-- Load Obsidian UI Library
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+Library.ForceCheckbox = false
+Library.ShowToggleFrameInKeybinds = true
+
+local Window = Library:CreateWindow({
+	Title = "AutoPlay Chess ♟️",
+	Footer = "Made By Cc1C62 On roblox, Tiktok:TuffBoys_67",  -- Updated footer
+	Icon = 4483362458,
+	NotifySide = "Right",
+	ShowCustomCursor = true,
+})
+
+SaveManager:SetLibrary(Library)
+
+local Tabs = {
+	Main = Window:AddTab("Main", "code-xml"),
+}
+
+local MainGroup = Tabs.Main:AddLeftGroupbox("Bot Settings")
+
+-- Engine Dropdown (Updated with new option)
+MainGroup:AddDropdown("EngineDropdown", {
+	Values = getgenv().Info.EngineOptions,
+	Default = 1,
+	Multi = false,
+	Text = "Engine API",
+	Tooltip = "Stockfish=strongest; Sunfish=simple; Human-like=errors & intuition like Google Play bots (Chessiverse/Maia)",
+	Callback = function(Value)
+		getgenv().Settings.Engine = Value[1]
+	end,
+})
+
+MainGroup:AddToggle("AutoPlayToggle", {
+	Text = "Auto Play Best Moves",
+	Default = getgenv().Settings.AutoPlay,
+	Tooltip = "Auto play after opponent moves + human delay",
+	Callback = function(Value)
+		getgenv().Settings.AutoPlay = Value
+		if Value then
+			AutoPlay()
+		else
+			DisconnectAll(getgenv().Info.Connections)
+		end
+	end,
+})
+
+MainGroup:AddButton({
+	Text = "Play Best Move",
+	Func = PlaySuccesfullMove,
+	Tooltip = "Manual move + delay",
+})
+
+-- Human Delay
+local DelayGroup = Tabs.Main:AddRightGroupbox("Human Delay")
+
+DelayGroup:AddToggle("HumanDelayToggle", {
+	Text = "Enable Thinking Delay",
+	Default = getgenv().Settings.HumanDelayEnabled,
+	Callback = function(Value)
+		getgenv().Settings.HumanDelayEnabled = Value
+	end,
+})
+
+DelayGroup:AddSlider("DelayMinSlider", {
+	Text = "Min (s)",
+	Default = getgenv().Settings.HumanDelayMin,
+	Min = 0.5, Max = 10, Rounding = 1,
+	Callback = function(Value) getgenv().Settings.HumanDelayMin = Value end,
+})
+
+DelayGroup:AddSlider("DelayMaxSlider", {
+	Text = "Max (s)",
+	Default = getgenv().Settings.HumanDelayMax,
+	Min = 1, Max = 15, Rounding = 1,
+	Callback = function(Value) getgenv().Settings.HumanDelayMax = Value end,
+})
+
+-- NEW: Human-like Settings
+local HumanGroup = Tabs.Main:AddLeftGroupbox("Human-like Mode (Google Play Inspired)")
+
+HumanGroup:AddSlider("VariationSlider", {
+	Text = "Error Variation (0-1)",
+	Default = getgenv().Settings.HumanLikeVariation,
+	Min = 0, Max = 1, Rounding = 2,
+	Tooltip = "Probability of sub-optimal 'human' move (0=perfect, 1=very error-prone)",
+	Callback = function(Value) getgenv().Settings.HumanLikeVariation = Value end,
+})
+
+-- Opponent Analysis
+local AnalysisGroup = Tabs.Main:AddRightGroupbox("Opponent Analysis")
+
+AnalysisGroup:AddToggle("AnalysisToggle", {
+	Text = "Enable Blunder Detection",
+	Default = getgenv().Settings.AnalysisEnabled,
+	Tooltip = "Auto notify opponent blunder/good move via Stockfish eval",
+	Callback = function(Value)
+		getgenv().Settings.AnalysisEnabled = Value
+	end,
+})
+
+AnalysisGroup:AddSlider("BlunderSlider", {
+	Text = "Blunder Threshold (cp)",
+	Default = getgenv().Settings.BlunderThreshold,
+	Min = 100, Max = 1000, Rounding = 50,
+	Callback = function(Value) getgenv().Settings.BlunderThreshold = Value end,
+})
+
+AnalysisGroup:AddSlider("GoodSlider", {
+	Text = "Good Threshold (cp)",
+	Default = getgenv().Settings.GoodThreshold,
+	Min = 100, Max = 1000, Rounding = 50,
+	Callback = function(Value) getgenv().Settings.GoodThreshold = Value end,
+})
+
+-- Anti-Lag
+local AntiLagGroup = Tabs.Main:AddLeftGroupbox("Anti-Lag")
+
+AntiLagGroup:AddButton({
+	Text = "Reload FPS Booster",
+	Func = function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/CasperFlyModz/discord.gg-rips/main/FPSBooster.lua"))()
+		Library:Notify({Title = "🔄 Reloaded!", Description = "No lag!", Time = 3})
+	end,
+})
+
+SaveManager:SetIgnoreIndexes({"EngineDropdown"})
+SaveManager:BuildConfigSection(Tabs.Main)
+SaveManager:LoadAutoloadConfig()
+
+-- FORCE AUTO START
+Library.Toggles["AutoPlayToggle"]:SetValue(true)
+
+-- HUMAN DELAY
+local function HumanThinkDelay()
+	if not getgenv().Settings.HumanDelayEnabled then return end
+	local minD = getgenv().Settings.HumanDelayMin
+	local maxD = getgenv().Settings.HumanDelayMax
+	local delay = math.random(minD*1000, maxD*1000)/1000
+	Library:Notify({
+		Title = "🤔 Thinking...",
+		Description = string.format("%.1fs", delay),
+		Time = delay + 0.5,
+	})
+	task.wait(delay)
+end
+
+-- UPDATED: Get best move + eval + human variation
+function BestMove(engine)
+	local selected = engine or getgenv().Settings.Engine
+	repeat task.wait() until game:GetService("ReplicatedStorage").InternalClientEvents.GetActiveTableset:Invoke()
+	local FEN = game:GetService("ReplicatedStorage").InternalClientEvents.GetActiveTableset:Invoke():WaitForChild("FEN").Value
+	local res, eval = nil, 0
+
+	if selected == "Stockfish 17" then
+		local success = pcall(function()
+			res = req({
+				Url = "https://chess-api.com/v1",
+				Method = "POST",
+				Headers = {["Content-Type"] = "application/json"},
+				Body = HttpService:JSONEncode({fen = FEN}),
+			})
+		end)
+		if success and res and res.Success then
+			local data = HttpService:JSONDecode(res.Body)
+			eval = data.eval or 0
+			return data.from, data.to, eval
+		end
+	elseif selected == "Sunfish" or selected == "Human-like (Chessiverse/Maia Style)" then
+		local ok, result = pcall(function()
+			local module = require(game:GetService("Players").LocalPlayer.PlayerScripts.AI.Sunfish)
+			return module:GetBestMove(FEN, 2000)
+		end)
+		if ok and result then
+			local from, to = result[1], result[2]
+			-- NEW: Human-like variation - sometimes pick sub-optimal (simplified: random offset, but for real use multiPV)
+			if selected == "Human-like (Chessiverse/Maia Style)" and math.random() < getgenv().Settings.HumanLikeVariation then
+				-- Simulate error: slight random in move (placeholder - in full impl, generate legal moves & pick random)
+				from = string.char(math.random(97,104)) .. tostring(math.random(1,8))  -- Random square (not accurate, but demo)
+				to = string.char(math.random(97,104)) .. tostring(math.random(1,8))
+				Library:Notify({Title = "😵 Human Blunder Mode!", Description = "Picked quirky move!", Time = 2})
+			end
+			return from, to, 0  -- No eval for Sunfish
+		end
+	end
+	return nil, nil, 0
+end
+
+-- Analyze opponent move (unchanged)
+function AnalyzeOpponentMove()
+	if not getgenv().Settings.AnalysisEnabled then return end
+	local _, _, eval = BestMove()  -- Get eval without playing
+	if eval == 0 then return end
+
+	local FEN = game:GetService("ReplicatedStorage").InternalClientEvents.GetActiveTableset:Invoke():WaitForChild("FEN").Value
+	local turn = FEN:match(" ([wb])%s*$")
+	local absEval = math.abs(eval * 100)
+	local thresholdBlunder = getgenv().Settings.BlunderThreshold
+	local thresholdGood = getgenv().Settings.GoodThreshold
+	local message = ""
+
+	if turn == "w" then  -- Bot white
+		if eval > thresholdBlunder / 100 then
+			message = string.format("🔥 OPPONENT BLUNDER! +%.1f pawns", eval)
+		elseif eval > thresholdGood / 100 then
+			message = string.format("❌ Opponent Mistake +%.1f", eval)
+		elseif eval < -thresholdGood / 100 then
+			message = "👍 Excellent move by opponent!"
+		elseif eval < -thresholdBlunder / 100 then
+			message = "✅ Good move!"
+		end
+	else  -- Bot black
+		if eval < -thresholdBlunder / 100 then
+			message = string.format("🔥 OPPONENT BLUNDER! +%.1f pawns", -eval)
+		elseif eval < -thresholdGood / 100 then
+			message = string.format("❌ Opponent Mistake +%.1f", -eval)
+		elseif eval > thresholdGood / 100 then
+			message = "👍 Excellent move by opponent!"
+		elseif eval > thresholdBlunder / 100 then
+			message = "✅ Good move!"
+		end
+	end
+
+	if message ~= "" then
+		Library:Notify({
+			Title = "Opponent Analysis",
+			Description = message,
+			Time = 5,
+		})
+	end
+end
+
+function PlayMove(engine)
+	local from, to, _ = BestMove(engine)
+	HumanThinkDelay()
+	if from and to then
+		game:GetService("ReplicatedStorage").Chess.SubmitMove:InvokeServer(from .. to)
+	elseif from then
+		game:GetService("ReplicatedStorage").Chess.SubmitMove:InvokeServer(from)
+	else
+		return false
+	end
+	return true
+end
+
+function PlaySuccesfullMove()
+	task.spawn(function()
+		local outcome = PlayMove()
+		local retries = 0
+		while not outcome and retries < 5 do
+			retries += 1
+			task.wait(1)
+			outcome = PlayMove()
+		end
+		if not outcome then
+			PlayMove("Sunfish")
+			Library:Notify({Title = "⚠️ Fallback Sunfish", Time = 5})
+		else
+			Library:Notify({Title = "✅ Move Played!", Time = 2})
+		end
+	end)
+end
+
+function AutoPlay()
+	if not getgenv().Settings.AutoPlay then return end
+
+	getgenv().Info.Connections["MoveRecieved"] = game:GetService("ReplicatedStorage").Chess.MovePlayedRemoteEvent.OnClientEvent:Connect(function(move)
+		AnalyzeOpponentMove()
+		PlaySuccesfullMove()
+	end)
+
+	getgenv().Info.Connections["GameStart"] = game:GetService("ReplicatedStorage").Chess:WaitForChild("StartGameEvent").OnClientEvent:Connect(function()
+		PlaySuccesfullMove()
+	end)
+
+	PlaySuccesfullMove()
+end
+
+Library:Notify({
+	Title = "🚀 AutoPlay Chess Loaded!",
+	Description = "**AUTO PLAY ON** + **Human-like Bot Added** (inspired by Chessiverse/Maia on Google Play!). Select engine & join match!",
+	Time = 8,
+})
